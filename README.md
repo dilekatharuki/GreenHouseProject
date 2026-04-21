@@ -16,14 +16,23 @@ A full-stack IoT system for real-time monitoring, AI-powered prediction, and ana
 │  ├─ edge_models.h → On-device Random Forest         │
 │  │    ├─ 6-horizon soil moisture forecast (3 hrs)   │
 │  │    └─ Anomaly detection (z-score + thresholds)   │
-│  └─ HTTP POST → AWS API Gateway → DynamoDB          │
+│  └─ MQTT (TLS 8883) → AWS IoT Core → DynamoDB      │
 └─────────────────────────────────────────────────────┘
+                         │
+                   AWS IoT Core
+                   Rule: StoreGreenhouseReadings
+                   Topic: greenhouse/data
                          │
                    AWS DynamoDB
                    Table: GreenhouseReadings
                    Region: ap-southeast-2
                    Device: greenhouse-esp32
                          │
+             ┌───────────┴───────────┐
+             │ Real-time readings    │ Historical queries
+             │ AWS API Gateway       │ boto3 direct
+             │ /readings             │ (time-range queries)
+             └───────────┬───────────┘
 ┌─────────────────────────────────────────────────────┐
 │  Backend  (FastAPI + Python)  port 8000             │
 │  ├─ /api/v1/sensors/*         Sensor history        │
@@ -66,7 +75,7 @@ A full-stack IoT system for real-time monitoring, AI-powered prediction, and ana
 |---|---|
 | Microcontroller | ESP32, Arduino C++, ArduinoJson, DHT, OneWire |
 | Edge AI | m2cgen — Random Forest → pure C (no dependencies) |
-| Cloud | AWS DynamoDB, AWS API Gateway, AWS Lambda |
+| Cloud | AWS DynamoDB, AWS IoT Core (MQTT) |
 | Backend | Python 3.11, FastAPI, Uvicorn, boto3, pandas, scikit-learn |
 | Auth | JWT (python-jose), bcrypt, MongoDB (users collection) |
 | AI Chatbot | Groq API, LangChain |
@@ -211,7 +220,7 @@ Dashboard: http://localhost:5173
 
 1. Open `esp32Firemware/updated_arduino_code/updated_arduino_code.ino` in Arduino IDE
 2. Both `updated_arduino_code.ino` and `edge_models.h` must be in the same folder
-3. Set your WiFi credentials and API Gateway URL in the sketch
+3. Set your WiFi credentials and AWS IoT Core endpoint in the sketch (`awsEndpoint`)
 4. Select board: **ESP32 Dev Module**, flash
 
 ---

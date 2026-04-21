@@ -9,6 +9,7 @@ from typing import Optional, List, Dict, Any
 from decimal import Decimal
 from functools import lru_cache
 import time
+import urllib.request, json as _json
 from app.config import settings
 from boto3.dynamodb.conditions import Key, Attr
 from app.database.dynamodb import get_dynamodb_table
@@ -82,23 +83,22 @@ class DataService:
         return pd.DataFrame()
     
     def get_latest_readings(self) -> Dict[str, Any]:
-        """Get the most recent sensor readings from DynamoDB"""
+        """Get the most recent sensor readings via API Gateway (real-time endpoint)."""
         try:
             cached = _cache.get('latest_readings')
             if cached is not None:
                 return cached
 
-            device_id = settings.DYNAMODB_DEVICE_ID
-            response = self.table.query(
-                KeyConditionExpression=Key('deviceId').eq(device_id),
-                ScanIndexForward=False,
-                Limit=1
-            )
-            items = response.get('Items', [])
+            API_URL = "https://ooe38qd7ok.execute-api.ap-southeast-2.amazonaws.com/readings"
+            with urllib.request.urlopen(API_URL, timeout=5) as resp:
+                items = _json.loads(resp.read().decode())
+
             if not items:
-                raise ValueError("No data available in database")
-            latest = {k: decimal_to_float(v) for k, v in items[0].items()}
-            
+                raise ValueError("No data available from API Gateway")
+
+            # API returns array sorted newest-first; take index 0
+            latest = items[0]
+
             result = {
                 "timestamp": latest.get('timestamp'),
                 "soilMoisture": float(latest.get('soilMoisture', 0)),
