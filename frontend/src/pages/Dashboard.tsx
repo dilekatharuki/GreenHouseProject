@@ -352,8 +352,10 @@ export default function Dashboard() {
               const delta   = parseFloat((score - prevScore).toFixed(1))
               const isUp    = delta >= 0
               const interpretation = stabilityData.interpretation ?? 'Stable'
-              const scoreColor = score >= 80 ? 'text-green-500' : score >= 60 ? 'text-yellow-500' : 'text-red-500'
-              const badgeColor  = score >= 80 ? 'bg-green-500' : score >= 60 ? 'bg-yellow-400' : 'bg-red-500'
+              const isStable     = interpretation === 'Very Stable' || interpretation === 'Stable'
+              const isModerate   = interpretation === 'Moderately Stable'
+              const scoreColor   = isStable ? 'text-green-500' : isModerate ? 'text-yellow-500' : 'text-red-500'
+              const badgeColor   = isStable ? 'bg-green-500' : isModerate ? 'bg-yellow-400' : 'bg-red-500'
 
               return (
                 <>

@@ -164,10 +164,13 @@ async def export_sensor_data(
                 headers={"Content-Disposition": f'attachment; filename="{filename}.json"'},
             )
 
-        # CSV
-        fieldnames = list(rows[0].keys())
+        # CSV — collect all keys across all rows to handle sparse DynamoDB fields
+        all_keys: dict = {}
+        for row in rows:
+            all_keys.update(dict.fromkeys(row.keys()))
+        fieldnames = list(all_keys.keys())
         buf = io.StringIO()
-        writer = csv.DictWriter(buf, fieldnames=fieldnames)
+        writer = csv.DictWriter(buf, fieldnames=fieldnames, extrasaction='ignore')
         writer.writeheader()
         writer.writerows(rows)
         return StreamingResponse(
