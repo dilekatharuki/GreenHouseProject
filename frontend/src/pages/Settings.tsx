@@ -161,7 +161,7 @@ export default function Settings() {
     try {
       const r = await fetch(`${API}/me/notifications`, { method: 'PUT', headers: authHeaders, body: JSON.stringify(notifs) })
       if (!r.ok) throw new Error('Failed to save notification preferences')
-      updateUser({ notifications: notifs })
+      updateUser({ notifications: notifs as unknown as Record<string, boolean> })
       showSuccess()
     } catch (e: any) { setError(e.message) }
   }
@@ -171,7 +171,7 @@ export default function Settings() {
     try {
       const r = await fetch(`${API}/me/thresholds`, { method: 'PUT', headers: authHeaders, body: JSON.stringify(thresholds) })
       if (!r.ok) throw new Error('Failed to save thresholds')
-      updateUser({ thresholds })
+      updateUser({ thresholds: thresholds as unknown as Record<string, number> })
       showSuccess()
     } catch (e: any) { setError(e.message) }
   }
