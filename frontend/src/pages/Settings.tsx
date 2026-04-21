@@ -23,6 +23,7 @@ interface NotifPrefs {
   daily_summary: boolean
   weekly_report: boolean
   recommended_actions: boolean
+  [key: string]: boolean
 }
 
 interface Thresholds {
@@ -31,6 +32,7 @@ interface Thresholds {
   humidity_min: number
   humidity_max: number
   light_min: number
+  [key: string]: number
 }
 
 function Toggle({ checked, onChange }: { checked: boolean; onChange: () => void }) {
