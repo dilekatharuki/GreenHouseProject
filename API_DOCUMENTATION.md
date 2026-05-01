@@ -1,269 +1,384 @@
-# Smart Micro-Greenhouse Dashboard — API & MQTT Topics
+# Smart Micro-Greenhouse Monitoring Dashboard
+## API & MQTT Topics Documentation
 
-Complete reference guide for all REST API endpoints and MQTT topics used in the system.
-
----
-
-## 1. MQTT Topics (ESP32 → AWS IoT Core)
-
-| Protocol | Topic | Payload | Description |
-|---|---|---|---|
-| **MQTT TLS 8883** | `greenhouse/data` | JSON object (sensor + Edge AI fields) | ESP32 publishes complete sensor readings + Edge AI predictions every 30–60 seconds |
-| | | `{ deviceId, timestamp, temperature, humidity, soilMoisture, soilTemperature, lightPercent, edge_dryness_30min_pct, edge_fc_60..180, edge_anomaly_label, edge_anomaly_zscore, ... }` | Full payload with all raw + computed fields |
-
-**AWS IoT Core Configuration:**
-- Endpoint: `a1qfh7lowtmso-ats.iot.ap-southeast-2.amazonaws.com`
-- Region: `ap-southeast-2`
-- Registered Thing: `greenhouse-esp32`
-- Routing Rule: `StoreGreenhouseReadings` → DynamoDB `GreenhouseReadings` table (no Lambda processing)
+**Version:** 1.0  
+**Date:** May 2026  
+**Base URL:** `http://localhost:8000/api/v1`  
+**Authentication:** JWT Bearer Token (see Auth endpoints)
 
 ---
 
-## 2. AWS API Gateway (Real-time Readings)
-
-| Method | Endpoint | Query/Body | Response | Description |
-|---|---|---|---|---|
-| **GET** | `/readings` | None | `[ { deviceId, timestamp, temperature, humidity, soilMoisture, ... } ]` | Fetch latest sensor reading via AWS API Gateway (returns array, sorted newest-first) |
-
-**Endpoint URL:** `https://ooe38qd7ok.execute-api.ap-southeast-2.amazonaws.com/readings`
-
----
-
-## 3. Backend REST API — `/api/v1/` Prefix
-
-### Authentication Endpoints
-
-| Method | Endpoint | Request Body | Response | Description |
-|---|---|---|---|---|
-| **POST** | `/auth/signup` | `{ name, email, password }` | `{ access_token, token_type, user: { id, name, email } }` | Register new user account |
-| **POST** | `/auth/login` | `{ email, password }` | `{ access_token, token_type, user: { id, name, email } }` | Login and receive JWT token |
-| **GET** | `/auth/me` | Header: `Authorization: Bearer {token}` | `{ id, name, email, notifications, thresholds, created_at }` | Get current user profile |
-| **PUT** | `/auth/me` | `{ name, email }` | `{ id, name, email, ... }` | Update user profile |
-| **PUT** | `/auth/me/password` | `{ current_password, new_password }` | `{ message: "Password updated" }` | Change password |
-| **PUT** | `/auth/me/notifications` | `{ critical_alerts, warning_alerts, daily_summary, weekly_report, recommended_actions }` | `{ message: "Saved" }` | Update notification preferences |
-| **PUT** | `/auth/me/thresholds` | `{ soil_moisture_min, temperature_max, humidity_min, humidity_max, light_min }` | `{ message: "Saved" }` | Update alert thresholds |
-
-### Dashboard Endpoints
-
-| Method | Endpoint | Query Parameters | Response | Description |
-|---|---|---|---|---|
-| **GET** | `/dashboard/overview` | None | `{ current_readings, environmental_trends, plant_health, stress_timeline, predictive_insights, alerts, recommendations }` | Complete dashboard overview — all key metrics in one call |
-| **GET** | `/dashboard/environmental-stability` | `period: "24h\|7d\|30d"` (default: 7d) | `{ stability_score: 0–100, interpretation: "Stable\|Moderately Stable\|Unstable", breakdown: { ... } }` | Environmental stability score based on variance |
-| **GET** | `/dashboard/trends` | `period: "24h\|7d\|30d"`, `granularity: "1hour\|1day"` | `[ { timestamp, temperature, humidity, soilMoisture, lightPercent } ]` | Historical trends for line charts |
-| **GET** | `/dashboard/alerts` | `active_only: true\|false` (default: true), `limit: 1–100` (default: 10) | `{ total, alerts: [ { type, sensor, message, value, threshold, action } ] }` | Environmental alerts — current or historical |
-| **GET** | `/dashboard/predictive-insights` | None | `{ dryness_forecast: { 30min, 60min, 90min, 120min, 150min, 180min }, status, recommendation }` | Edge AI dryness predictions (6 forecasts) |
-| **GET** | `/dashboard/recommendations` | None | `[ { category, priority: "high\|medium\|low", action, reason } ]` | Actionable recommendations based on current state |
-
-### Sensors Endpoints
-
-| Method | Endpoint | Query Parameters | Response | Description |
-|---|---|---|---|---|
-| **GET** | `/sensors/current` | None | `{ timestamp, soilMoisture, temperature, humidity, lightPercent, soilTemperature, plant_health_score, stress_level, alert_level, recommendation, edge_* }` | Current (latest) sensor reading |
-| **GET** | `/sensors/history` | `sensor: "temperature\|humidity\|soilMoisture\|..."` (optional), `hours: 1–720` (default: 24), `interval: "1min\|5min\|1hour\|1day"` (default: 5min) | `[ { timestamp, value, status } ]` | Historical sensor readings with optional aggregation |
-| **GET** | `/sensors/comparison` | `sensors: "temp,humidity,soilMoisture"` (required, comma-separated), `hours: 1–720` (default: 24) | `{ sensors: { temperature: [...], humidity: [...], ... } }` | Multi-sensor comparison data for dual-axis charts |
-| **GET** | `/sensors/statistics` | `sensor: "temperature\|humidity\|..."` (required), `period: "24h\|7d\|30d"` (default: 24h) | `{ min, max, avg, median, std_dev, count, sensor, period }` | Statistical summary (Min/Avg/Max/StdDev) |
-| **GET** | `/sensors/export` | `format: "csv\|json"` (default: csv), `days: "1\|7\|30\|all"` (default: 7) | File download (CSV or JSON) | Download sensor data as CSV or JSON file |
-
-### Analytics Endpoints
-
-| Method | Endpoint | Query Parameters | Response | Description |
-|---|---|---|---|---|
-| **GET** | `/analytics/plant-health` | None | `{ health_score: 0–100, factors: { soil_moisture, temperature, humidity, light }, interpretation, critical_issues: [ ... ] }` | Comprehensive plant health assessment |
-| **GET** | `/analytics/stress-timeline` | `days: 1–30` (default: 7) | `{ period: "Last X days", timeline: { "2026-05-01": [ { timestamp, stressors, severity } ] }, summary: { days_with_stress, days_analyzed } }` | Timeline of stress events by day |
-| **GET** | `/analytics/predictions` | None | `{ dryness_forecast, anomaly_risk, recommendations }` | ML-based predictive insights |
-| **GET** | `/analytics/correlations` | `period: "7d\|30d\|90d"` (default: 7d) | `{ period, correlations: { "temperature-humidity": 0.85, ... } }` | Correlation matrix between sensors |
-| **GET** | `/analytics/anomalies` | `sensor: "temperature\|humidity\|..."` (optional), `sensitivity: 1.0–3.0` (default: 1.5) | `{ anomalies: [ { timestamp, sensor, value, z_score, label } ] }` | Detected anomalies using Isolation Forest + z-score |
-| **GET** | `/analytics/optimal-ranges` | None | `{ soilMoisture: { min, max, optimal }, temperature: { ... }, ... }` | Learned optimal ranges for each sensor |
-| **GET** | `/analytics/learned-thresholds` | None | `{ low_threshold, normal_min, normal_max, high_threshold }` for each sensor | Thresholds learned from historical data |
-| **GET** | `/analytics/behavior-clusters` | None | `{ clusters: [ { id, size, characteristics } ], optimal_cluster_id }` | KMeans clusters of greenhouse behavior patterns |
-
-### Chatbot Endpoints
-
-| Method | Endpoint | Request Body | Response | Description |
-|---|---|---|---|---|
-| **POST** | `/chatbot/chat` | `{ question: "...", session_id: "..." }` | `{ answer, session_id, sources: [ ... ], confidence }` | Ask greenhouse AI chatbot (powered by Groq LLM) |
-| **GET** | `/chatbot/suggested-questions` | None | `[ "Why is soil moisture low?", "How can I improve plant health?", ... ]` | Get suggested questions for the chatbot |
-| **DELETE** | `/chatbot/session/{session_id}` | None | `{ message: "Session ended" }` | End a chatbot session |
-| **GET** | `/chatbot/capabilities` | None | `{ capabilities: [ "Diagnose issues", "Recommend actions", ... ], supported_languages: [ "en", ... ] }` | List chatbot capabilities |
+## Table of Contents
+1. [Authentication API](#authentication-api)
+2. [Sensors API](#sensors-api)
+3. [Dashboard API](#dashboard-api)
+4. [Analytics API](#analytics-api)
+5. [Chatbot API](#chatbot-api)
+6. [MQTT Topics](#mqtt-topics)
 
 ---
 
-## 4. Request / Response Examples
+## Authentication API
 
-### MQTT Publish (ESP32 → AWS IoT Core)
+### User Registration
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| POST | `/auth/signup` | `{ email: string, password: string, name: string }` | `{ access_token: string, token_type: string, user: object }` | Create new user account |
 
-**Topic:** `greenhouse/data`
+### User Login
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| POST | `/auth/login` | `{ email: string, password: string }` | `{ access_token: string, token_type: string, user: object }` | Authenticate user and get JWT token |
 
-**Payload:**
+### Get Current User
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/auth/me` | Headers: `Authorization: Bearer {token}` | `{ id: string, email: string, name: string, notifications: object, thresholds: object }` | Retrieve current logged-in user profile |
+
+### Update User Profile
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| PUT | `/auth/me` | `{ name: string, email: string }` | `{ id: string, email: string, name: string }` | Update user name and email |
+
+### Change Password
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| PUT | `/auth/me/password` | `{ current_password: string, new_password: string }` | `{ message: "Password updated successfully" }` | Change user password (min. 6 chars) |
+
+### Update Notification Preferences
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| PUT | `/auth/me/notifications` | `{ critical_alerts: bool, warning_alerts: bool, daily_summary: bool, weekly_report: bool, recommended_actions: bool }` | `{ notifications: object }` | Modify notification settings |
+
+### Update Alert Thresholds
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| PUT | `/auth/me/thresholds` | `{ soil_moisture_min: number, temperature_max: number, humidity_min: number, humidity_max: number, light_min: number }` | `{ thresholds: object }` | Set custom alert thresholds |
+
+---
+
+## Sensors API
+
+### Get Current Sensor Readings
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/sensors/current` | None | `{ timestamp: string, soilMoisture: number, temperature: number, humidity: number, lightPercent: number, soilTemperature: number, ... }` | Latest real-time sensor readings from API Gateway |
+
+### Get Sensor History
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/sensors/history` | Query: `sensor?=string, hours?=24, interval?=5min` | `{ sensor: string, interval: string, data: [{ timestamp: string, value: number }] }` | Historical sensor data for specified period |
+
+### Get Sensor Statistics
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/sensors/statistics` | Query: `sensor=string, period=24h` | `{ sensor: string, period: string, min: number, max: number, mean: number, std: number, p25: number, p50: number, p75: number }` | Statistical analysis (min, max, mean, std dev, percentiles) |
+
+### Compare Multiple Sensors
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/sensors/comparison` | Query: `sensors=soilMoisture,temperature,humidity, start_date?, end_date?` | `{ sensors: [string], comparison: { [sensor]: [{ timestamp: string, value: number }] } }` | Compare trend lines for multiple sensors |
+
+### Export Sensor Data
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/sensors/export` | Query: `format=csv\|json, days=1\|7\|30\|all` | File (CSV/JSON) | Download sensor data as CSV or JSON file |
+
+---
+
+## Dashboard API
+
+### Get Dashboard Overview
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/dashboard/overview` | None | `{ current_readings: object, environmental_trends: object, plant_health: object, stress_timeline: object, predictive_insights: object, alerts: [object], recommendations: [object] }` | Complete dashboard data in one call |
+
+### Get Environmental Stability
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/dashboard/environmental-stability` | Query: `period=24h\|7d\|30d` | `{ stability_score: number, interpretation: string, breakdown: { consistency: number, variance: number } }` | Environmental stability score (0-100) |
+
+### Get Environmental Trends
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/dashboard/trends` | Query: `period=24h\|7d\|30d, granularity=1hour\|1day` | `{ period: string, granularity: string, trends: { temperature: [], humidity: [], soilMoisture: [] } }` | Historical trend data for charting |
+
+### Get Active Alerts
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/dashboard/alerts` | Query: `active_only?=true, limit?=10` | `{ total: number, alerts: [{ type: string, sensor: string, message: string, value: number, action: string }] }` | List of active environmental alerts |
+
+### Get Recommendations
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/dashboard/recommendations` | None | `{ timestamp: string, recommendations: [{ category: string, priority: string, action: string }] }` | Actionable recommendations based on current conditions |
+
+### Get Predictive Insights
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/dashboard/predictive-insights` | None | `{ status: string, forecast: [number], next_watering: string, confidence: number }` | ML-based soil dryness forecast (3-hour horizon) |
+
+---
+
+## Analytics API
+
+### Calculate Plant Health Score
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/analytics/plant-health` | None | `{ health_score: number, factors: { moisture: number, temperature: number, humidity: number, light: number }, interpretation: string }` | Comprehensive plant health metric (0-100) |
+
+### Get Stress Timeline
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/analytics/stress-timeline` | Query: `days=1-30, default=7` | `{ period: string, timeline: { [date]: [{ timestamp: string, stressors: [], severity: number }] }, summary: { days_with_stress: number, days_analyzed: number } }` | Stress events grouped by day |
+
+### Get Predictions
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/analytics/predictions` | None | `{ prediction_type: string, values: [number], confidence: number, explanation: string }` | Predictive insights (temperature, moisture forecasts) |
+
+### Analyze Correlations
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/analytics/correlations` | Query: `period=7d\|30d` | `{ period: string, correlations: { [sensor_pair]: number } }` | Correlation matrix between environmental variables |
+
+### Detect Anomalies
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/analytics/anomalies` | Query: `sensor?=string, sensitivity?=1.5` | `{ sensor: string, sensitivity: number, anomalies_detected: number, anomalies: [{ timestamp: string, value: number, zscore: number }] }` | Outlier detection using IQR & z-score methods |
+
+### Get ML-Detected Anomalies
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/analytics/anomalies-ml` | Query: `hours=1-720, default=48` | `{ hours: number, anomalies_detected: number, anomalies: [{ timestamp: string, features: object, anomaly_score: number }] }` | IsolationForest-based anomaly detection |
+
+### Get Learned Thresholds
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/analytics/learned-thresholds` | None | `{ learned_thresholds: { [sensor]: { optimal_min: number, optimal_max: number } } }` | ML-learned optimal ranges from historical data |
+
+### Analyze Behavior Clusters
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/analytics/behavior-clusters` | Query: `hours=1-720, default=168` | `{ hours: number, clusters: number, cluster_profiles: [{ id: number, characteristics: object, frequency: number }] }` | K-means clustering of environmental patterns |
+
+### Get Optimal Ranges
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/analytics/optimal-ranges` | None | `{ ranges: { soil_moisture: {}, temperature: {}, humidity: {}, light_intensity: {}, soil_temperature: {} } }` | Recommended optimal sensor ranges for plant health |
+
+---
+
+## Chatbot API
+
+### Send Chat Message
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| POST | `/chatbot/chat` | `{ message: string, session_id?: string, conversation_history?: [] }` | `{ response: string, session_id: string, data_references: [string], suggested_follow_ups: [string] }` | Send message to AI assistant, get conversational response |
+
+### Get Suggested Questions
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/chatbot/suggested-questions` | None | `{ suggestions: [{ question: string, category: string, relevance: number }] }` | Contextual question suggestions based on current data |
+
+### Get Chatbot Capabilities
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| GET | `/chatbot/capabilities` | None | `{ capabilities: [string], example_questions: [string] }` | List of chatbot functions and example queries |
+
+### Clear Chat Session
+| Method | Endpoint | Request | Response | Description |
+|--------|----------|---------|----------|-------------|
+| DELETE | `/chatbot/session/{session_id}` | Path: `session_id=string` | `{ message: "Session cleared" }` | Clear conversation history for a session |
+
+---
+
+## MQTT Topics
+
+### ESP32 → Cloud (Publishing)
+
+| Topic | Payload Format | Frequency | Description |
+|-------|-----------------|-----------|-------------|
+| `greenhouse/data` | `{ timestamp: ISO8601, deviceId: "greenhouse-esp32", soilMoisture: number, temperature: number, humidity: number, lightPercent: number, soilTemperature: number, edge_dryness_30min_pct: number, edge_fc_60: number, edge_fc_90: number, edge_fc_120: number, edge_fc_150: number, edge_fc_180: number, edge_dry_risk: boolean, edge_anomaly_label: string, edge_anomaly_zscore: number }` | 5 min | **Main data topic** - Sensor readings + Edge AI predictions published by ESP32 to AWS IoT Core. Includes: raw sensor values, 6-hour dryness forecasts (30/60/90/120/150/180 min), anomaly labels, z-scores |
+
+### AWS IoT Core → DynamoDB (Routing)
+
+| Rule | Source Topic | Action | Destination | Description |
+|------|--------------|--------|-------------|-------------|
+| `StoreGreenhouseReadings` | `greenhouse/data` | DynamoDB `PutItem` | `GreenhouseReadings` table | IoT Rule that routes all `greenhouse/data` messages directly to DynamoDB for persistent storage |
+
+### AWS API Gateway → Backend → Frontend (REST)
+
+| Endpoint | Method | Real-time Purpose | Description |
+|----------|--------|------------------|-------------|
+| `https://ooe38qd7ok.execute-api.ap-southeast-2.amazonaws.com/readings` | GET | Latest sensor reading | Returns newest reading from DynamoDB, used by `/sensors/current` endpoint for **real-time dashboard updates** |
+
+---
+
+## Request/Response Examples
+
+### Example 1: Get Current Readings
+```bash
+curl -X GET http://localhost:8000/api/v1/sensors/current \
+  -H "Authorization: Bearer {jwt_token}"
+```
+
+**Response (200 OK):**
 ```json
 {
-  "deviceId": "greenhouse-esp32",
-  "timestamp": "2026-05-01T10:30:45Z",
-  "temperature": 28.5,
-  "humidity": 65.3,
-  "soilMoisture": 1850,
-  "soilTemperature": 25.2,
-  "lightPercent": 45.0,
-  "edge_dryness_30min_pct": 42.1,
-  "edge_fc_60": 40.5,
-  "edge_fc_90": 38.2,
-  "edge_fc_120": 35.8,
-  "edge_fc_150": 33.5,
-  "edge_fc_180": 31.0,
+  "timestamp": "2026-05-01T14:32:15Z",
+  "soilMoisture": 1895,
+  "temperature": 32,
+  "humidity": 71.8,
+  "lightPercent": 24,
+  "soilTemperature": 28.6875,
+  "edge_dryness_30min_pct": 38.3,
+  "edge_fc_60": 26.9,
+  "edge_fc_90": 27.0,
+  "edge_fc_120": 41.6,
+  "edge_fc_150": 43.3,
+  "edge_fc_180": 46.7,
   "edge_dry_risk": false,
-  "edge_anomaly_label": "Normal",
-  "edge_anomaly_zscore": 0.45,
-  "moisture_status": "Optimal",
-  "temperature_status": "Normal",
-  "light_condition": "Moderate",
-  "plant_health_score": 82,
-  "stress_level": "Low",
-  "alert_level": "Normal",
-  "recommendation": "Conditions are optimal"
+  "edge_anomaly_label": "Critical",
+  "edge_anomaly_zscore": 1.54,
+  "plant_health_score": 70
 }
 ```
 
-### GET `/api/v1/sensors/current`
-
-**Response (200 OK):**
-```json
-{
-  "timestamp": "2026-05-01T10:30:45Z",
-  "soilMoisture": 1850,
-  "temperature": 28.5,
-  "humidity": 65.3,
-  "lightPercent": 45.0,
-  "soilTemperature": 25.2,
-  "plant_health_score": 82,
-  "stress_level": "Low",
-  "alert_level": "Normal",
-  "recommendation": "Conditions are optimal",
-  "edge_dryness_30min_pct": 42.1,
-  "edge_fc_60": 40.5,
-  "edge_fc_90": 38.2,
-  "edge_fc_120": 35.8,
-  "edge_fc_150": 33.5,
-  "edge_fc_180": 31.0,
-  "edge_dry_risk": false,
-  "edge_anomaly_label": "Normal",
-  "edge_anomaly_zscore": 0.45
-}
-```
-
-### POST `/api/v1/auth/login`
-
-**Request:**
-```json
-{
-  "email": "user@example.com",
-  "password": "SecurePassword123"
-}
+### Example 2: Get Active Alerts
+```bash
+curl -X GET "http://localhost:8000/api/v1/dashboard/alerts?limit=5" \
+  -H "Authorization: Bearer {jwt_token}"
 ```
 
 **Response (200 OK):**
 ```json
 {
-  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "token_type": "bearer",
-  "user": {
-    "id": "user-123",
-    "name": "John Doe",
-    "email": "user@example.com",
-    "created_at": "2026-01-15T08:00:00Z"
-  }
+  "total": 1,
+  "alerts": [
+    {
+      "type": "critical",
+      "sensor": "Soil Moisture",
+      "message": "Soil moisture is critically low",
+      "value": 1200,
+      "threshold": 1200,
+      "action": "Water plants immediately"
+    }
+  ]
 }
 ```
 
-### GET `/api/v1/dashboard/predictive-insights`
+### Example 3: Chat with AI
+```bash
+curl -X POST http://localhost:8000/api/v1/chatbot/chat \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer {jwt_token}" \
+  -d '{
+    "message": "What is the current soil moisture level?",
+    "session_id": "user123"
+  }'
+```
 
 **Response (200 OK):**
 ```json
 {
-  "dryness_forecast": {
-    "30min": 38.3,
-    "60min": 35.2,
-    "90min": 32.1,
-    "120min": 29.5,
-    "150min": 27.8,
-    "180min": 26.5
-  },
-  "status": "stable",
-  "recommendation": "No intervention needed; soil moisture will remain in optimal range"
+  "response": "The current soil moisture level is 1,895 units (raw ADC). This is within the optimal range of 1,000–2,500. Your plants have adequate moisture.",
+  "session_id": "user123",
+  "data_references": ["soilMoisture", "plant_health"],
+  "suggested_follow_ups": [
+    "What is the temperature trend?",
+    "When should I water next?",
+    "Explain the stress timeline"
+  ]
 }
 ```
 
 ---
 
-## 5. Authentication
+## Error Responses
 
-All endpoints except `/auth/signup` and `/auth/login` require JWT token in header:
-
-```
-Authorization: Bearer <access_token>
-```
-
-Token expires in 7 days (configured in `settings.JWT_EXPIRE_DAYS`).
-
----
-
-## 6. Error Responses
-
-All errors follow standard HTTP status codes:
-
-| Status | Meaning | Example |
-|---|---|---|
-| `200` | OK | Successful GET/PUT request |
-| `201` | Created | Successful POST (signup) |
-| `400` | Bad Request | Invalid query parameters, missing fields |
-| `401` | Unauthorized | Missing or invalid JWT token |
-| `404` | Not Found | Endpoint/resource doesn't exist |
-| `500` | Internal Server Error | DynamoDB unavailable, service error |
-
-**Error Response Format:**
+### 400 Bad Request
 ```json
 {
-  "detail": "Error message describing what went wrong"
+  "detail": "Invalid query parameter: sensor must not be empty"
+}
+```
+
+### 401 Unauthorized
+```json
+{
+  "detail": "Invalid or missing authentication token"
+}
+```
+
+### 404 Not Found
+```json
+{
+  "detail": "No data found for the selected range"
+}
+```
+
+### 500 Internal Server Error
+```json
+{
+  "detail": "Error in get_latest_readings: Connection timeout"
 }
 ```
 
 ---
 
-## 7. Data Storage & Retrieval Flow
+## Authentication
+
+All endpoints (except `/auth/signup` and `/auth/login`) require JWT Bearer token in the `Authorization` header:
 
 ```
-ESP32 (Edge AI)
-    ↓ MQTT publish to greenhouse/data
-AWS IoT Core (Topic: greenhouse/data)
-    ↓ IoT Rule: StoreGreenhouseReadings
-DynamoDB (Table: GreenhouseReadings)
-    ├─ Partition Key: deviceId
-    ├─ Sort Key: timestamp
-    └─ 63,709+ items stored
-    
-Backend FastAPI (port 8000)
-    ├─ Real-time reads → AWS API Gateway (/readings)
-    └─ Historical queries → DynamoDB direct (boto3)
-    
-Frontend React (port 5173)
-    ├─ GET /api/v1/sensors/current
-    ├─ GET /api/v1/dashboard/trends
-    ├─ GET /api/v1/analytics/stress-timeline
-    └─ GET /api/v1/sensors/export
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 ```
+
+Token lifespan: **24 hours**  
+Refresh: Not required (re-login to get new token)
 
 ---
 
-## 8. Caching Strategy
+## Rate Limiting
 
-- **Latest readings:** 3-second cache (prevents repeated API Gateway calls)
-- **Trends/History:** 5-minute cache (DynamoDB queries)
-- **Analytics:** 10-minute cache (computed values)
-
-Cache keys: `latest_readings`, `qtr:deviceId:start:end`, `stress_timeline_7`, etc.
+- Sensor data: 1 request per second per endpoint
+- Analytics: 10 requests per minute  
+- Chatbot: 5 requests per minute  
+- No rate limit on real-time API Gateway endpoint
 
 ---
 
-**Last Updated:** May 1, 2026  
-**API Version:** v1  
-**Backend:** FastAPI + Python 3.11  
-**Cloud:** AWS (IoT Core, DynamoDB, API Gateway)
+## Data Payload Notes
+
+### Sensor Values (Raw ADC/Native Units)
+- **Soil Moisture** (soilMoisture): 0–4095 (raw ADC). Optimal: 1000–1800
+- **Temperature**: 0–50°C. Optimal: 18–30°C
+- **Humidity**: 0–100%. Optimal: 40–75%
+- **Light**: 0–100%. Optimal: 20–80%
+- **Soil Temperature**: 0–50°C. Optimal: 18–25°C
+
+### Edge AI Fields (from ESP32 Processing)
+- **edge_dryness_30min_pct** to **edge_dryness_180min_pct**: Soil moisture forecast (%) for 30/60/90/120/150/180 minutes ahead
+- **edge_dry_risk**: Boolean flag (true = watering needed within 3 hours)
+- **edge_anomaly_label**: "Normal" / "Warning" / "Critical" (IsolationForest classification)
+- **edge_anomaly_zscore**: Standard deviation from "normal" pattern (threshold: ±1.5σ)
+
+### Timestamps
+- Format: ISO 8601 (UTC): `2026-05-01T14:32:15Z`
+- Timezone: Always UTC
+- Precision: Seconds
+
+---
+
+## API Status & Endpoints Reference
+
+- **Status**: `GET /api/v1/health`
+- **Swagger UI**: `http://localhost:8000/api/v1/docs`
+- **ReDoc**: `http://localhost:8000/api/v1/redoc`
+
+---
+
+**Document Version:** 1.0  
+**Last Updated:** May 2026  
+**Maintainer:** Greenhouse Monitoring Team
