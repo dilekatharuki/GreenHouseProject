@@ -14,7 +14,7 @@ analytics_service = AnalyticsService()
 
 
 @router.get("/overview")
-async def get_dashboard_overview():
+def get_dashboard_overview():
     """
     Get complete dashboard overview
     Returns all key metrics and indicators for the home page
@@ -52,7 +52,7 @@ async def get_dashboard_overview():
 
 
 @router.get("/environmental-stability")
-async def get_environmental_stability(
+def get_environmental_stability(
     period: str = Query("7d", description="Analysis period: 24h, 7d, 30d")
 ):
     """
@@ -72,7 +72,7 @@ async def get_environmental_stability(
 
 
 @router.get("/trends")
-async def get_environmental_trends(
+def get_environmental_trends(
     period: str = Query("24h", description="Time period: 24h, 7d, 30d"),
     granularity: str = Query("1hour", description="Data granularity")
 ):
@@ -95,7 +95,7 @@ async def get_environmental_trends(
 
 
 @router.get("/alerts")
-async def get_alerts(
+def get_alerts(
     active_only: bool = Query(True, description="Return only active alerts"),
     limit: int = Query(10, description="Maximum number of alerts", ge=1, le=100)
 ):
@@ -118,7 +118,7 @@ async def get_alerts(
 
 
 @router.get("/predictive-insights")
-async def get_predictive_insights():
+def get_predictive_insights():
     """
     ML-based soil dryness forecast for the next 3 hours.
     Uses a GradientBoosting model trained on historical sensor data.
@@ -131,7 +131,7 @@ async def get_predictive_insights():
 
 
 @router.get("/recommendations")
-async def get_recommendations():
+def get_recommendations():
     """
     Get actionable recommendations based on current conditions
     """

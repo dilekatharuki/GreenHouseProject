@@ -116,10 +116,10 @@ export const usePlantHealth = () => {
   })
 }
 
-export const useStressTimeline = (hours: number = 24) => {
+export const useStressTimeline = (days: number = 7) => {
   return useQuery({
-    queryKey: ['stressTimeline', hours],
-    queryFn: () => analyticsApi.getStressTimeline(hours).then(res => res.data),
+    queryKey: ['stressTimeline', days],
+    queryFn: () => analyticsApi.getStressTimeline(days).then(res => res.data),
   })
 }
 

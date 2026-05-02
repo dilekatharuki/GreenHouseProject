@@ -84,8 +84,8 @@ export const analyticsApi = {
   getPlantHealth: () =>
     api.get('/analytics/plant-health'),
   
-  getStressTimeline: (hours: number = 24) =>
-    api.get('/analytics/stress-timeline', { params: { hours } }),
+  getStressTimeline: (days: number = 7) =>
+    api.get('/analytics/stress-timeline', { params: { days } }),
   
   getPredictions: () =>
     api.get('/analytics/predictions'),

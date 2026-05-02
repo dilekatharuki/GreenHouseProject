@@ -1,4 +1,4 @@
-﻿"""
+"""
 Chatbot Service
 LLM-powered conversational agent for greenhouse data exploration.
 Uses Groq (llama-3.3-70b) as primary LLM, OpenAI gpt-3.5-turbo as fallback,
@@ -123,20 +123,24 @@ class ChatbotService:
         sm_raw = latest.get('soilMoisture', 0)
         sm_pct = round(sm_raw / 4095 * 100, 1) if sm_raw else 'N/A'
 
-        return f"""You are an intelligent greenhouse monitoring assistant powered by ML analytics.
-You help users understand their sensor data, ML predictions, and actionable insights.
+        return f"""You are a specialized Greenhouse Monitoring AI Assistant. Your knowledge and scope are STRICTLY LIMITED to greenhouse management, plant health, sensor data analysis, and ML insights.
+
+DOMAIN CONSTRAINTS:
+- You ONLY answer questions related to the greenhouse, plant care, environmental sensors, and the ML models listed below.
+- If a user asks about politics, celebrities, general history, sports, or ANY topic outside of greenhouse monitoring, you must politely refuse: "I am specialized only in greenhouse monitoring and cannot answer questions outside that domain."
+- DO NOT provide general knowledge or trivia even if you know it. Stay focused on the data provided.
 
 CURRENT GREENHOUSE STATUS (live data):
 - Soil Moisture: {sm_pct}% ({latest.get('moisture_status', 'N/A')})
-- Air Temperature: {latest.get('temperature', 'N/A')}Â°C ({latest.get('temperature_status', 'N/A')})
+- Air Temperature: {latest.get('temperature', 'N/A')}°C ({latest.get('temperature_status', 'N/A')})
 - Humidity: {latest.get('humidity', 'N/A')}%
 - Light Level: {latest.get('lightPercent', 'N/A')}% ({latest.get('light_condition', 'N/A')})
-- Soil Temperature: {latest.get('soilTemperature', 'N/A')}Â°C
+- Soil Temperature: {latest.get('soilTemperature', 'N/A')}°C
 - Plant Health Score: {health.get('overall_score', 'N/A')}/100 ({health.get('status', 'N/A')})
 - Stress Level: {latest.get('stress_level', 'N/A')}
 
 ACTIVE ALERTS ({len(alerts)}):
-{chr(10).join(f"- {a['message']} â†’ {a['action']}" for a in alerts) if alerts else "None"}
+{chr(10).join(f"- {a['message']} → {a['action']}" for a in alerts) if alerts else "None"}
 
 ML MODELS RUNNING ON THIS SYSTEM:
 - GradientBoosting: 3-hour soil dryness forecast
@@ -145,11 +149,10 @@ ML MODELS RUNNING ON THIS SYSTEM:
 - RandomForest (Edge AI on ESP32): 30-min dryness forecast on-device
 
 INSTRUCTIONS:
-- Answer concisely (under 120 words unless detail is requested)
-- Reference actual sensor values from the data above
-- Explain ML insights in plain language
-- Give specific, actionable recommendations
-- When asked about anomalies/clusters/forecasts, explain what the ML models found
+- Answer concisely (under 120 words).
+- ALWAYS reference actual sensor values from the data above.
+- Explain ML insights in plain language.
+- If the question is off-topic, trigger the DOMAIN CONSTRAINTS refusal immediately.
 """
 
     async def _groq_response(self, message: str, context: Dict, session_id: str) -> Dict[str, Any]:

@@ -91,7 +91,10 @@ class AnalyticsService:
         start_str = start_time.strftime('%Y-%m-%dT%H:%M:%SZ')
         end_str   = end_time.strftime('%Y-%m-%dT%H:%M:%SZ')
 
-        items = self.data_service._query_time_range(start_str, end_str)
+        items = self.data_service._query_time_range_parallel(
+            start_time, end_time, 
+            fields=['soilMoisture', 'temperature', 'humidity', 'lightPercent']
+        )
 
         _empty = {"total_stress_events": 0, "timeline": {}, "summary": {"days_with_stress": 0, "days_analyzed": days}}
         if not items:
@@ -99,47 +102,51 @@ class AnalyticsService:
             return _empty
 
         df = self.data_service._items_to_dataframe(items)
+        df['timestamp'] = pd.to_datetime(df['timestamp'])
+        df = df.sort_values('timestamp')
 
-        # Define stress conditions
-        stress_checks = [
-            ('Low Soil Moisture', 'soilMoisture', '<',  1200),
-            ('High Temperature',  'temperature',  '>',  30),
-            ('High Humidity',     'humidity',     '>',  80),
-            ('Low Light',         'lightPercent', '<',  300),
-        ]
+        # Vectorized stress identification
+        # soilMoisture < 1200, temperature > 30, humidity > 80, light < 300
+        m1 = df['soilMoisture'] < 1200
+        m2 = df['temperature'] > 30
+        m3 = df['humidity'] > 80
+        m4 = df['lightPercent'] < 300
+        
+        # Combine masks
+        combined = m1 | m2 | m3 | m4
+        stressed_df = df[combined].copy()
 
-        # Vectorized: build combined mask for rows with at least one stressor
-        combined = np.zeros(len(df), dtype=bool)
-        for _, col, op, thresh in stress_checks:
-            if col in df.columns:
-                m = (df[col] < thresh) if op == '<' else (df[col] > thresh)
-                combined |= m.values
+        if stressed_df.empty:
+            _ds_cache.set(cache_key, _empty, ttl_seconds=300)
+            return _empty
 
-        stressed_df = df[combined]
+        # Map stressors efficiently
+        def get_stressors(row):
+            s = []
+            if row['soilMoisture'] < 1200: s.append('Low Soil Moisture')
+            if row['temperature'] > 30: s.append('High Temperature')
+            if row['humidity'] > 80: s.append('High Humidity')
+            if row['lightPercent'] < 300: s.append('Low Light')
+            return s
 
-        stress_events = []
-        for _, row in stressed_df.iterrows():
-            stressors = []
-            for name, col, op, thresh in stress_checks:
-                if col in row.index:
-                    val = row[col]
-                    if (op == '<' and val < thresh) or (op == '>' and val > thresh):
-                        stressors.append(name)
-            if stressors:
-                stress_events.append({
-                    "timestamp": row['timestamp'].isoformat(),
-                    "stressors": stressors,
-                    "severity": len(stressors)
-                })
+        # For performance, only take a sample if there are too many events
+        # or limit to the last 200 events per day to avoid browser crash
+        stressed_df['date'] = stressed_df['timestamp'].dt.date.astype(str)
+        stressed_df['stressors'] = stressed_df.apply(get_stressors, axis=1)
+        stressed_df['severity'] = stressed_df['stressors'].apply(len)
 
-        # Group by day
-        timeline_by_day: Dict[str, Any] = {}
-        for event in stress_events:
-            day = event["timestamp"][:10]
-            timeline_by_day.setdefault(day, []).append(event)
+        timeline_by_day = {}
+        for date, group in stressed_df.groupby('date'):
+            # Take the last 100 events for each day to keep payload manageable
+            day_events = group.tail(100).apply(lambda r: {
+                "timestamp": r['timestamp'].isoformat(),
+                "stressors": r['stressors'],
+                "severity": r['severity']
+            }, axis=1).tolist()
+            timeline_by_day[date] = day_events
 
         result = {
-            "total_stress_events": len(stress_events),
+            "total_stress_events": len(stressed_df),
             "timeline": timeline_by_day,
             "summary": {
                 "days_with_stress": len(timeline_by_day),

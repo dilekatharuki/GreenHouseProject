@@ -130,29 +130,81 @@ class DataService:
             print(f"Error in get_latest_readings: {e}")
             raise
     
-    def _query_time_range(self, start_str: str, end_str: str) -> List[Dict]:
+    def _query_time_range(self, start_str: str, end_str: str, fields: Optional[List[str]] = None) -> List[Dict]:
         """
-        Query DynamoDB using partition key + sort key range — much faster than scan.
-        deviceId is the HASH key; timestamp is the RANGE key.
+        Query DynamoDB using partition key + sort key range.
+        Uses ProjectionExpression to minimize data transfer if fields are specified.
         """
         device_id = settings.DYNAMODB_DEVICE_ID
-        cache_key = f"qtr:{device_id}:{start_str}:{end_str}"
+        
+        # Normalize cache key to 5-minute windows
+        start_norm = start_str[:15] + "0:00Z"
+        end_norm   = end_str[:15]   + "0:00Z"
+        fields_key = ",".join(sorted(fields)) if fields else "all"
+        cache_key = f"qtr:{device_id}:{start_norm}:{end_norm}:{fields_key}"
+        
         cached = _cache.get(cache_key)
         if cached is not None:
             return cached
 
-        response = self.table.query(
-            KeyConditionExpression=Key('deviceId').eq(device_id) & Key('timestamp').between(start_str, end_str)
-        )
-        items = response.get('Items', [])
+        query_params = {
+            "KeyConditionExpression": Key('deviceId').eq(device_id) & Key('timestamp').between(start_str, end_str)
+        }
+        
+        if fields:
+            # Add timestamp to fields if missing as it's the sort key and needed for sorting/DF
+            field_placeholders = []
+            attribute_names = {}
+            for f in fields:
+                if f == 'timestamp':
+                    field_placeholders.append('#ts')
+                    attribute_names['#ts'] = 'timestamp'
+                else:
+                    field_placeholders.append(f)
+            
+            if '#ts' not in field_placeholders:
+                field_placeholders.append('#ts')
+                attribute_names['#ts'] = 'timestamp'
+                
+            query_params["ProjectionExpression"] = ", ".join(field_placeholders)
+            query_params["ExpressionAttributeNames"] = attribute_names
+
+        items = []
+        response = self.table.query(**query_params)
+        items.extend(response.get('Items', []))
+        
         while 'LastEvaluatedKey' in response:
-            response = self.table.query(
-                KeyConditionExpression=Key('deviceId').eq(device_id) & Key('timestamp').between(start_str, end_str),
-                ExclusiveStartKey=response['LastEvaluatedKey']
-            )
+            query_params["ExclusiveStartKey"] = response['LastEvaluatedKey']
+            response = self.table.query(**query_params)
             items.extend(response.get('Items', []))
 
-        _cache.set(cache_key, items, ttl_seconds=120)  # cache for 2 minutes
+        _cache.set(cache_key, items, ttl_seconds=300)  # cache for 5 minutes
+        return items
+
+    def _query_time_range_parallel(self, start_time: datetime, end_time: datetime, fields: Optional[List[str]] = None) -> List[Dict]:
+        """
+        Query DynamoDB in parallel by splitting the time range into daily chunks.
+        """
+        from concurrent.futures import ThreadPoolExecutor
+        
+        days = []
+        current_time = start_time
+        while current_time < end_time:
+            d_start = current_time.strftime('%Y-%m-%dT%H:%M:%SZ')
+            next_day = min(current_time + timedelta(days=1), end_time)
+            d_end = next_day.strftime('%Y-%m-%dT%H:%M:%SZ')
+            days.append((d_start, d_end))
+            current_time = next_day
+        
+        def fetch_range(r):
+            return self._query_time_range(r[0], r[1], fields=fields)
+        
+        items = []
+        with ThreadPoolExecutor(max_workers=min(len(days), 10)) as executor:
+            results = list(executor.map(fetch_range, days))
+        
+        for r_items in results:
+            items.extend(r_items)
         return items
 
     def get_historical_data(
@@ -290,8 +342,13 @@ class DataService:
         period: str = "24h", 
         granularity: str = "1hour"
     ) -> Dict[str, Any]:
-        """Get environmental trends for all sensors"""
+        """Get environmental trends for all sensors with caching"""
         try:
+            cache_key = f"trends:{period}:{granularity}"
+            cached = _cache.get(cache_key)
+            if cached is not None:
+                return cached
+
             hours_map = {"24h": 24, "7d": 168, "30d": 720}
             hours = hours_map.get(period, 24)
 
@@ -300,12 +357,20 @@ class DataService:
             start_str = start_time.strftime('%Y-%m-%dT%H:%M:%SZ')
             end_str   = end_time.strftime('%Y-%m-%dT%H:%M:%SZ')
 
-            items = self._query_time_range(start_str, end_str)
+            numeric_cols = ['soilMoisture', 'temperature', 'humidity', 'lightPercent', 'soilTemperature']
+            items = []
+            if hours > 24:
+                print(f"[trends] Fetching large range ({hours}h) using parallel day-queries")
+                items = self._query_time_range_parallel(start_time, end_time, fields=numeric_cols)
+            else:
+                items = self._query_time_range(start_str, end_str, fields=numeric_cols)
 
-            print(f"[trends] period={period} range={start_str} -> {end_str} | items={len(items)}")
+            print(f"[trends] period={period} range={start_str} -> {end_str} | final_items={len(items)}")
 
             if not items:
-                return {"timestamps": []}
+                result = {"timestamps": []}
+                _cache.set(cache_key, result, ttl_seconds=60)
+                return result
 
             df = self._items_to_dataframe(items)
             df.set_index('timestamp', inplace=True)
@@ -334,6 +399,7 @@ class DataService:
                     for v in resampled[col].tolist()
                 ]
 
+            _cache.set(cache_key, trends, ttl_seconds=300) # Cache trends for 5 minutes
             return trends
         except Exception as e:
             print(f"Error in get_environmental_trends: {e}")

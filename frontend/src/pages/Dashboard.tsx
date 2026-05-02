@@ -1,5 +1,4 @@
-import { useCurrentReadings, useTrends, useRecommendations, useEnvironmentalStability, usePredictiveInsights } from '../hooks/useGreenhouse'
-import { useQuery } from '@tanstack/react-query'
+import { useCurrentReadings, useTrends, useRecommendations, useEnvironmentalStability, usePredictiveInsights, useAlerts } from '../hooks/useGreenhouse'
 import { 
   AlertCircle,
   Clock,
@@ -117,14 +116,8 @@ export default function Dashboard() {
   const { data: stabilityPrevData } = useEnvironmentalStability('7d')   // for week comparison
   const { data: predictionData } = usePredictiveInsights()
 
-  // Fetch alerts
-  const { data: alertsData } = useQuery({
-    queryKey: ['alerts'],
-    queryFn: async () => {
-      const response = await fetch('http://localhost:8000/api/v1/dashboard/alerts')
-      return response.json()
-    }
-  })
+  // Fetch alerts using hook
+  const { data: alertsData } = useAlerts()
 
   if (readingsLoading) {
     return (

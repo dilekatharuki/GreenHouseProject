@@ -29,28 +29,15 @@ function getStatusColor(status: string) {
   return 'bg-gray-100 text-gray-700'
 }
 
-function getCardAccent(status: string) {
-  const s = status.toLowerCase()
-  if (s === 'hot' || s === 'low')  return 'border-l-4 border-red-400'
-  if (s === 'cool')                return 'border-l-4 border-blue-400'
-  if (s === 'warm')                return 'border-l-4 border-orange-400'
-  if (s === 'high')                return 'border-l-4 border-blue-300'
-  if (s === 'moderate')            return 'border-l-4 border-yellow-400'
-  return 'border-l-4 border-green-400'
-}
+
 
 export default function Sensors() {
   const [sensorTypeFilter, setSensorTypeFilter] = useState('all')
   const [timePeriod, setTimePeriod] = useState('24')
-  const [currentPage, setCurrentPage] = useState(1)
-  const itemsPerPage = 5
+
 
   const { data: currentReadings } = useCurrentReadings()
-  const { data: soilMoistureData, isError: historyError } = useSensorHistory(Number(timePeriod), '1hour', 'soilMoisture')
-  const { data: temperatureData }   = useSensorHistory(Number(timePeriod), '1hour', 'temperature')
-  const { data: humidityData }      = useSensorHistory(Number(timePeriod), '1hour', 'humidity')
-  const { data: lightData }         = useSensorHistory(Number(timePeriod), '1hour', 'lightPercent')
-  const { data: soilTempHistData }  = useSensorHistory(Number(timePeriod), '1hour', 'soilTemperature')
+  const { data: historyData, isError: historyError } = useSensorHistory(Number(timePeriod), '1hour')
 
   const sm   = currentReadings?.soilMoisture    ?? 0
   const temp = currentReadings?.temperature     ?? 0
@@ -82,13 +69,13 @@ export default function Sensors() {
   }))
 
   // ── History comparison data ───────────────────────────────────────────────
-  const comparisonData = soilMoistureData?.map((item: any, index: number) => ({
+  const comparisonData = historyData?.map((item: any) => ({
     time:         format(new Date(item.timestamp), timePeriod === '168' ? 'MMM dd' : 'HH:mm'),
     soilMoisture: parseFloat(((item.soilMoisture ?? 0) / 4095 * 100).toFixed(1)),
-    temperature:  temperatureData?.[index]?.temperature     ?? null,
-    soilTemp:     soilTempHistData?.[index]?.soilTemperature ?? null,
-    humidity:     humidityData?.[index]?.humidity           ?? null,
-    light:        lightData?.[index]?.lightPercent          ?? null,
+    temperature:  item.temperature     ?? null,
+    soilTemp:     item.soilTemperature ?? null,
+    humidity:     item.humidity        ?? null,
+    light:        item.lightPercent     ?? null,
   })) || []
 
   // ── Stats for single-sensor view ─────────────────────────────────────────
@@ -121,9 +108,7 @@ export default function Sensors() {
           : s.type === FILTER_MAP[sensorTypeFilter]
       )
 
-  const totalPages = Math.ceil(filteredSensorData.length / itemsPerPage)
-  const startIndex = (currentPage - 1) * itemsPerPage
-  const endIndex   = startIndex + itemsPerPage
+
 
   return (
     <div className="space-y-6">
@@ -137,7 +122,7 @@ export default function Sensors() {
       <div className="flex flex-wrap gap-4">
         <select
           value={sensorTypeFilter}
-          onChange={(e) => { setSensorTypeFilter(e.target.value); setCurrentPage(1) }}
+          onChange={(e) => { setSensorTypeFilter(e.target.value) }}
           className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
         >
           <option value="all">All Sensor Types</option>
@@ -149,7 +134,7 @@ export default function Sensors() {
 
         <select
           value={timePeriod}
-          onChange={(e) => { setTimePeriod(e.target.value); setCurrentPage(1) }}
+          onChange={(e) => { setTimePeriod(e.target.value) }}
           className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
         >
           {TIME_PERIODS.map(period => (

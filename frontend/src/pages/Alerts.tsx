@@ -1,39 +1,22 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, Droplet, Thermometer, Wind, CheckCircle } from 'lucide-react'
+import { useAlerts, useStressTimeline, useRecommendations } from '../hooks/useGreenhouse'
+import { AlertTriangle, CheckCircle, Droplet, Thermometer, Wind } from 'lucide-react'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts'
-import api from '../services/api'
 
 export default function Alerts() {
   const [activeTab, setActiveTab] = useState('active')
 
   // Fetch live alerts from backend
-  const { data: alertsData, isLoading: alertsLoading } = useQuery({
-    queryKey: ['alerts'],
-    queryFn: () => api.get('/dashboard/alerts').then(r => r.data),
-    refetchInterval: 30000,
-  })
+  const { data: alertsData, isLoading: alertsLoading } = useAlerts()
 
   // Fetch stress timeline (last 7 days) for the chart + History tab
-  const { data: timelineData, isLoading: timelineLoading } = useQuery({
-    queryKey: ['stressTimeline', 7],
-    queryFn: () => api.get('/analytics/stress-timeline', { params: { days: 7 } }).then(r => r.data),
-    staleTime: 5 * 60 * 1000,
-  })
+  const { data: timelineData, isLoading: timelineLoading } = useStressTimeline(7)
 
   // Fetch stress timeline (last 3 days) for 3 Days tab
-  const { data: timeline3Data, isLoading: timeline3Loading } = useQuery({
-    queryKey: ['stressTimeline', 3],
-    queryFn: () => api.get('/analytics/stress-timeline', { params: { days: 3 } }).then(r => r.data),
-    staleTime: 5 * 60 * 1000,
-  })
+  const { data: timeline3Data, isLoading: timeline3Loading } = useStressTimeline(3)
 
   // Fetch live recommendations
-  const { data: recsData } = useQuery({
-    queryKey: ['recommendations'],
-    queryFn: () => api.get('/dashboard/recommendations').then(r => r.data),
-    refetchInterval: 60000,
-  })
+  const { data: recsData } = useRecommendations()
 
   const alerts: any[] = alertsData?.alerts ?? []
   const recommendations: any[] = recsData?.recommendations ?? recsData ?? []
